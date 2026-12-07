@@ -1,0 +1,193 @@
+/* Sitepeel Stage: DOM joins. Link after stage.css. Driven by joins/dom.js,
+   which sets on every [data-join] element:
+     --join        0 when its top edge is at the bottom of the screen, 1 when it has arrived
+     --join-arc    sin(pi * join): 0 at both ends, 1 in the middle
+     --join-vh     the height of the screen in px
+     data-join-live    the join in use (a wipe becomes "sheet" on touch screens)
+     data-join-state   before | during | after
+   Author variables: --join-ground, --join-radius, --join-drift, --join-curve,
+   --join-band, --join-inset, --join-inset-x, --join-slant, --join-zoom, --join-colour.
+   Only transform, clip-path, mask and opacity change: nothing here moves the layout. */
+
+/* ---- Ground: a section that arrives over the canvas needs its own colour.
+        Not scoped to the running stage, so the plain page has it too. ---- */
+
+:where([data-join="sheet"], [data-join="curve"], [data-join="band"], [data-join="pixels"],
+       [data-join="inset"], [data-join="wedge"], [data-join="blinds"]) {
+  background: var(--join-ground, var(--stage-paper));
+}
+
+html.stage-on :where([data-join]) {
+  position: relative;
+  --join: 1;
+  --join-arc: 0;
+}
+
+.stage-join-lead {
+  display: none;
+}
+
+/* ---- The lead: what a sheet carries above its top edge. Out of flow. ---- */
+
+html.stage-on .stage-join-lead {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 1px);
+  pointer-events: none;
+}
+
+/* ---- Content drift: on sheets the content lags, then settles as the sheet arrives. ---- */
+
+html.stage-on :is([data-join-live="sheet"], [data-join-live="curve"], [data-join-live="band"], [data-join-live="pixels"]) > [data-join-body] {
+  transform: translate3d(0, calc((1 - var(--join)) * var(--join-drift, 8vh)), 0);
+}
+
+/* ---- sheet: rounded corners that flatten, a soft shadow on the canvas while it travels ---- */
+
+html.stage-on [data-join-live="sheet"] {
+  border-radius: calc((1 - var(--join)) * var(--join-radius, 28px)) calc((1 - var(--join)) * var(--join-radius, 28px)) 0 0;
+  box-shadow:
+    0 -1px 0 color-mix(in srgb, var(--stage-ink) 16%, transparent),
+    0 calc(-22px * var(--join-arc)) calc(60px * var(--join-arc)) -24px color-mix(in srgb, var(--stage-ink) 45%, transparent);
+}
+
+/* ---- curve: the top edge is an arc that flattens as it arrives ---- */
+
+html.stage-on [data-join-live="curve"] > .stage-join-lead {
+  height: var(--join-curve, 18vh);
+  background: var(--join-ground, var(--stage-paper));
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  transform-origin: 50% 100%;
+  transform: scaleY(calc(1 - var(--join)));
+}
+
+/* ---- band: stripes of colour rise ahead of the content, then fold away ---- */
+
+html.stage-on [data-join-live="band"] > .stage-join-lead {
+  height: 0;
+}
+
+html.stage-on [data-join-live="band"] > .stage-join-lead > i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--n) * var(--join-band, 9vh));
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--join-arc));
+}
+
+/* ---- pixels: a band of cells above the top edge; each fills when --join passes its --t ---- */
+
+html.stage-on [data-join-live="pixels"] > .stage-join-lead {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 25), 1fr);
+  grid-auto-rows: 1fr;
+  aspect-ratio: var(--cols, 25) / var(--rows, 6);
+  overflow: hidden;
+}
+
+html.stage-on [data-join-live="pixels"] > .stage-join-lead > i {
+  /* One pixel of overlap on two sides, so no hairline shows between cells. */
+  margin: 0 -1px -1px 0;
+  background: var(--join-ground, var(--stage-paper));
+  opacity: clamp(0, (var(--join) - var(--t, 2)) * 30, 1);
+}
+
+html.stage-on [data-join-live="pixels"] > .stage-join-lead > i.is-accent {
+  background: var(--join-colour, var(--stage-accent));
+}
+
+html.stage-on [data-join-live="pixels"] > .stage-join-lead > i.is-off {
+  visibility: hidden;
+}
+
+/* ---- The three wipes. The section itself is clear; its one [data-join-body]
+        carries the ground and is held at the top of the screen while an edge
+        uncovers it. ---- */
+
+html.stage-on :is([data-join-live="inset"], [data-join-live="wedge"], [data-join-live="blinds"]) {
+  background: none !important;
+  display: grid;
+}
+
+html.stage-on :is([data-join-live="inset"], [data-join-live="wedge"], [data-join-live="blinds"]) > [data-join-body] {
+  min-width: 0;
+  background: var(--join-ground, var(--stage-paper));
+}
+
+html.stage-on :is([data-join-live="inset"], [data-join-live="wedge"], [data-join-live="blinds"])[data-join-state="during"] > [data-join-body] {
+  transform: translate3d(0, var(--join-shift, 0px), 0);
+  will-change: transform, clip-path;
+}
+
+/* inset: a rounded window rises from the bottom edge and widens to the full width */
+
+html.stage-on [data-join-live="inset"][data-join-state="during"] > [data-join-body] {
+  --join-side: calc((1 - var(--join)) * var(--join-inset, 18%));
+  --join-round: calc((1 - var(--join)) * var(--join-radius, 40px));
+  clip-path: inset(calc((1 - var(--join)) * var(--join-vh)) var(--join-side) 0 var(--join-side) round var(--join-round) var(--join-round) 0 0);
+}
+
+/* data-join-from="centre": the window opens from the middle of the screen */
+
+html.stage-on [data-join-live="inset"][data-join-from="centre"][data-join-state="during"] > [data-join-body] {
+  --join-side: calc((1 - var(--join)) * 50%);
+  --join-round: calc(var(--join-arc) * var(--join-radius, 40px));
+  clip-path: inset(calc((1 - var(--join)) * var(--join-vh) * 0.5) var(--join-side) calc(100% - var(--join-vh) + (1 - var(--join)) * var(--join-vh) * 0.5) var(--join-side) round var(--join-round));
+}
+
+/* wedge: a slanted edge. Its low corner trails by --join-slant. */
+
+html.stage-on [data-join-live="wedge"][data-join-state="during"] > [data-join-body] {
+  --join-s: var(--join-slant, 26vh);
+  --join-y: calc((1 - var(--join)) * (var(--join-vh) + var(--join-s)));
+  clip-path: polygon(0 var(--join-y), 100% calc(var(--join-y) - var(--join-s)), 100% 100%, 0 100%);
+}
+
+html.stage-on [data-join-live="wedge"][data-join-from="right"][data-join-state="during"] > [data-join-body] {
+  clip-path: polygon(0 calc(var(--join-y) - var(--join-s)), 100% var(--join-y), 100% 100%, 0 100%);
+}
+
+/* data-join-from="centre": a point that leads in the middle */
+
+html.stage-on [data-join-live="wedge"][data-join-from="centre"][data-join-state="during"] > [data-join-body] {
+  clip-path: polygon(0 var(--join-y), 50% calc(var(--join-y) - var(--join-s)), 100% var(--join-y), 100% 100%, 0 100%);
+}
+
+/* blinds: one mask layer per slat (built by dom.js), the lowest opening first */
+
+html.stage-on [data-join-live="blinds"][data-join-state="during"] > [data-join-body] {
+  -webkit-mask-image: var(--join-mask);
+  mask-image: var(--join-mask);
+  -webkit-mask-size: var(--join-mask-size);
+  mask-size: var(--join-mask-size);
+  -webkit-mask-position: var(--join-mask-position);
+  mask-position: var(--join-mask-position);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+/* ---- frame: the frame opens from an inset while the picture inside pulls back ---- */
+
+html.stage-on [data-join-live="frame"]:not([data-join-state="after"]) {
+  clip-path: inset(
+    calc((1 - var(--join)) * var(--join-inset, 14%))
+    calc((1 - var(--join)) * var(--join-inset-x, var(--join-inset, 14%)))
+    round calc((1 - var(--join)) * var(--join-radius, 28px))
+  );
+}
+
+html.stage-on [data-join-live="frame"] [data-join-media] {
+  transform-origin: 50% 50%;
+  transform: scale(calc(1 + (1 - var(--join)) * var(--join-zoom, 0.3)));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.stage-on [data-join] > [data-join-body],
+  html.stage-on [data-join-live="frame"] [data-join-media] {
+    transform: none;
+  }
+}
